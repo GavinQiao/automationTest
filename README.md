@@ -7,6 +7,10 @@
 - `src/server.ts`: 接收 Jira Webhook 的 HTTP 服务，并把 payload 归一化成 `WorkItem`
 - `src/automation.ts`: 自动化入口（目前是 **stub**：根据 issueKey 生成一个 markdown 文件并提交）。你后续把“stub 改代码”那步替换成 Cursor Cloud 的动作即可
 
+经验沉淀文档：
+
+- `docs/CURSOR_AUTOMATION_PLAYBOOK.md`
+
 ## 1) 本地启动
 
 ```bash
@@ -16,20 +20,33 @@ npm run dev
 
 默认端口：`8787`，健康检查：`GET /health`
 
+## 0) 你将要接入的“全自动链路”位置
+
+在这个样板里，链路被拆成三段，方便你把 Cursor Cloud 插入到中间：
+
+- **Jira → Webhook**：`POST /webhooks/jira`
+- **Webhook → WorkItem**：`src/jira.ts`（把 Jira payload 归一化）
+- **WorkItem → 分支/代码变更/提交**：`src/automation.ts`
+  - 当前实现是 stub（写 `generated/<ISSUE>.md`）
+  - 你后续把 stub 替换为 “触发 Cursor 云端修改代码并产出 patch/commit” 即可
+
 ## 2) 用模拟 payload 走通一遍（不依赖 Jira）
 
 生成一个示例 Jira webhook payload：
 
-```bash
-npm run demo:payload > payload.json
+PowerShell（注意用 UTF-8 输出，避免出现乱码导致服务端 JSON 解析失败）：
+
+```powershell
+node tools/demo-payload.cjs | Out-File -Encoding utf8 -NoNewline payload.json
 ```
 
 调用 webhook 接口（默认 dry-run，不会提交 git）：
 
-```bash
-curl -X POST http://localhost:8787/webhooks/jira ^
-  -H "Content-Type: application/json" ^
-  --data-binary "@payload.json"
+```powershell
+Invoke-RestMethod http://localhost:8787/webhooks/jira `
+  -Method Post `
+  -ContentType "application/json" `
+  -InFile payload.json
 ```
 
 如果要真的创建分支并提交：
