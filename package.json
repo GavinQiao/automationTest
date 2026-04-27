@@ -9,7 +9,8 @@
     "start": "node dist/server.js",
     "lint": "tsc -p tsconfig.json --noEmit",
     "demo:payload": "node tools/demo-payload.cjs",
-    "automation:apply": "node tools/automation-apply.cjs"
+    "automation:apply": "node tools/automation-apply.cjs",
+    "demo:e2e": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/demo-e2e.ps1"
   },
   "keywords": [],
   "author": "",

@@ -87,6 +87,31 @@ Invoke-RestMethod http://localhost:8787/webhooks/jira `
 
 落地位置：`src/server.ts` 的 `POST /webhooks/jira` 处理前。
 
+#### 3.3.1 本样板默认提供的最小鉴权（推荐开启）
+
+如果你设置了环境变量：
+
+- `AUTOMATION_WEBHOOK_TOKEN=<token>`
+
+那么 webhook 请求必须携带 header：
+
+- `x-automation-token: <token>`
+
+本地联调时可以不设置（即不校验）。
+
+---
+
+### 3.4 幂等/去重（强烈建议）
+
+Jira webhook 可能发生重放/重复投递。样板默认会在服务端做去重：
+
+- 优先使用 header `x-atlassian-webhook-identifier` 作为幂等 key
+- 如果没有该 header，则对 raw body 做 `sha256` 作为幂等 key
+
+已处理过的 key 会写到：
+
+- `.automation/seen.json`
+
 ---
 
 ## 4. 你需要接入 Cursor 云端自动改代码的位置
@@ -202,6 +227,44 @@ type CursorApplyOutput = {
 - 第 2 周：开启自动 commit，但不自动 PR
 - 第 3 周：自动提 PR + 走 code review（可选）
 - 稳定后：再考虑自动合并（通常需要更强的 guardrail）
+
+---
+
+## 9. 自动 push + 自动开 PR（演示闭环：commit → PR）
+
+样板支持在成功 commit 后：
+
+- 自动 `git push` 到远端
+- 自动用 `gh pr create` 创建 PR（若该分支 PR 已存在则复用）
+
+### 9.1 开关（环境变量）
+
+- `AUTOMATION_PUSH=true`：push 分支（需要远端存在）
+- `AUTOMATION_CREATE_PR=true`：创建 PR（依赖 `gh` 已安装且已登录）
+- `AUTOMATION_REMOTE=origin`：默认 `origin`
+- `AUTOMATION_BASE_BRANCH=main`：默认 `main`
+- `AUTOMATION_PR_DRAFT=true`：默认 draft PR
+
+### 9.2 本地演示前置条件
+
+- 已配置 git remote（例如 `origin` 指向 GitHub 仓库）
+- 已登录 GitHub CLI：
+  - `gh auth login`
+
+### 9.3 运行方式（示例）
+
+```powershell
+$env:AUTOMATION_DRY_RUN="false"
+$env:AUTOMATION_PUSH="true"
+$env:AUTOMATION_CREATE_PR="true"
+$env:AUTOMATION_BASE_BRANCH="main"
+npm run dev
+```
+
+触发一次 webhook 后，在 `GET /automation/audit` 的最新记录里会看到：
+
+- `pushed: true`
+- `prUrl: "https://github.com/<org>/<repo>/pull/<id>"`
 
 ---
 

@@ -65,6 +65,14 @@ npm run dev
 - `GET /automation/audit`
 - 或查看 `.automation/runs.ndjson`
 
+## 2.1) 一键演示（推荐给同事）
+
+会自动：build → 起服务 → 生成 payload → 触发 webhook → 打印 audit + git log → 停服务。
+
+```powershell
+npm run demo:e2e
+```
+
 ## 3) Jira Webhook 配置（Jira Cloud）
 
 在 Jira 管理后台配置 Webhook，指向：
@@ -87,4 +95,9 @@ npm run dev
 - 成功后继续 `git add/commit`
 
 这个仓库的目的就是把“Jira → 归一化 → 分支/提交”骨架先跑通，方便你把 Cursor 那一步接进去。
+
+## 5) （可选）自动 push + 自动开 PR
+
+支持在成功 commit 后自动 push 并创建 PR（依赖 `gh` 已安装且已登录）。
+详见 `docs/CURSOR_AUTOMATION_PLAYBOOK.md` 的第 9 节。
 
