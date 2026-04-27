@@ -235,12 +235,15 @@ type CursorApplyOutput = {
 样板支持在成功 commit 后：
 
 - 自动 `git push` 到远端
-- 自动用 `gh pr create` 创建 PR（若该分支 PR 已存在则复用）
+- 自动创建代码评审单：
+  - GitHub：`gh pr create`（PR）
+  - GitLab：`glab mr create`（MR）
 
 ### 9.1 开关（环境变量）
 
 - `AUTOMATION_PUSH=true`：push 分支（需要远端存在）
-- `AUTOMATION_CREATE_PR=true`：创建 PR（依赖 `gh` 已安装且已登录）
+- `AUTOMATION_CREATE_PR=true`：创建 GitHub PR（依赖 `gh`）
+- `AUTOMATION_CREATE_MR=true`：创建 GitLab MR（依赖 `glab`）
 - `AUTOMATION_REMOTE=origin`：默认 `origin`
 - `AUTOMATION_BASE_BRANCH=main`：默认 `main`
 - `AUTOMATION_PR_DRAFT=true`：默认 draft PR
@@ -248,8 +251,10 @@ type CursorApplyOutput = {
 ### 9.2 本地演示前置条件
 
 - 已配置 git remote（例如 `origin` 指向 GitHub 仓库）
-- 已登录 GitHub CLI：
+- GitHub PR 模式下已登录 GitHub CLI：
   - `gh auth login`
+- GitLab MR 模式下已登录 GitLab CLI：
+  - `glab auth login`
 
 ### 9.3 运行方式（示例）
 
@@ -264,7 +269,8 @@ npm run dev
 触发一次 webhook 后，在 `GET /automation/audit` 的最新记录里会看到：
 
 - `pushed: true`
-- `prUrl: "https://github.com/<org>/<repo>/pull/<id>"`
+- GitHub：`prUrl: "https://github.com/<org>/<repo>/pull/<id>"`
+- GitLab：`mrUrl: "https://gitlab.com/<group>/<project>/-/merge_requests/<id>"`
 
 ---
 
