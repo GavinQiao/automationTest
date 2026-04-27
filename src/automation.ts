@@ -1,0 +1,121 @@
+import { execFileSync } from "node:child_process";
+import { writeFileSync, mkdirSync, existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { AutomationRequest } from "./types";
+
+type ApplyResult = {
+  branchName: string;
+  commitSha?: string;
+  changedFiles: string[];
+};
+
+function run(cmd: string, args: string[]) {
+  execFileSync(cmd, args, { stdio: "inherit" });
+}
+
+function runCapture(cmd: string, args: string[]): string {
+  return execFileSync(cmd, args, { encoding: "utf8" }).trim();
+}
+
+function safeBranchName(issueKey: string) {
+  return `jira/${issueKey}`.replace(/[^a-zA-Z0-9/_-]/g, "-");
+}
+
+function ensureGitRepo() {
+  try {
+    runCapture("git", ["rev-parse", "--git-dir"]);
+  } catch {
+    throw new Error("Not a git repository. Run `git init` first.");
+  }
+}
+
+function applyCodeChangeStub(req: AutomationRequest): string[] {
+  const outDir = join(process.cwd(), "generated");
+  mkdirSync(outDir, { recursive: true });
+
+  const filePath = join(outDir, `${req.workItem.issueKey}.md`);
+  const content =
+    `# ${req.workItem.issueKey}: ${req.workItem.summary}\n\n` +
+    `- Source: ${req.workItem.source}\n` +
+    (req.workItem.status ? `- Status: ${req.workItem.status}\n` : "") +
+    (req.workItem.url ? `- URL: ${req.workItem.url}\n` : "") +
+    (req.workItem.description ? `\n## Description\n\n${req.workItem.description}\n` : "");
+
+  writeFileSync(filePath, content, "utf8");
+  return [filePath];
+}
+
+function ensureOnBranch(branch: string) {
+  const current = runCapture("git", ["branch", "--show-current"]);
+  if (current === branch) return;
+
+  const exists = runCapture("git", ["branch", "--list", branch]);
+  if (exists) {
+    run("git", ["checkout", branch]);
+  } else {
+    run("git", ["checkout", "-b", branch]);
+  }
+}
+
+function stageAndCommit(message: string, allowEmpty = false): string | undefined {
+  run("git", ["add", "-A"]);
+  const args = ["commit", "-m", message];
+  if (allowEmpty) args.splice(1, 0, "--allow-empty");
+  // If there is nothing staged, don't attempt to commit.
+  try {
+    execFileSync("git", ["diff", "--cached", "--quiet"], { stdio: "ignore" });
+    return undefined;
+  } catch {
+    // Non-zero means there are staged changes (or an error). Try commit; if it fails, surface it.
+    run("git", args);
+    return runCapture("git", ["rev-parse", "HEAD"]);
+  }
+}
+
+function appendAuditLog(req: AutomationRequest, result: ApplyResult) {
+  const dir = join(process.cwd(), ".automation");
+  if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+  const logPath = join(dir, "runs.ndjson");
+  const entry = {
+    ts: new Date().toISOString(),
+    issueKey: req.workItem.issueKey,
+    summary: req.workItem.summary,
+    dryRun: req.dryRun,
+    branchName: result.branchName,
+    commitSha: result.commitSha ?? null,
+    changedFiles: result.changedFiles,
+  };
+  writeFileSync(logPath, JSON.stringify(entry) + "\n", { encoding: "utf8", flag: "a" });
+}
+
+export function runAutomation(req: AutomationRequest): ApplyResult {
+  ensureGitRepo();
+
+  const branchName = safeBranchName(req.workItem.issueKey);
+  ensureOnBranch(branchName);
+
+  const changedFiles = applyCodeChangeStub(req);
+
+  if (req.dryRun) {
+    const result: ApplyResult = { branchName, changedFiles };
+    appendAuditLog(req, result);
+    return result;
+  }
+
+  const commitSha = stageAndCommit(
+    `automation: apply ${req.workItem.issueKey} - ${req.workItem.summary}`.slice(0, 72)
+  );
+
+  const result: ApplyResult = { branchName, commitSha, changedFiles };
+  appendAuditLog(req, result);
+  return result;
+}
+
+export function readAuditTail(lines = 20): string {
+  const logPath = join(process.cwd(), ".automation", "runs.ndjson");
+  if (!existsSync(logPath)) return "";
+  const content = readFileSync(logPath, "utf8").trimEnd();
+  const all = content ? content.split("\n") : [];
+  return all.slice(-lines).join("\n");
+}
+
