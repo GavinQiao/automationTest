@@ -96,7 +96,9 @@ Invoke-RestMethod http://localhost:8787/webhooks/jira `
 在 `src/automation.ts`：
 
 - `runAutomation()`：整体编排（建分支、生成变更、提交、审计）
-- `applyCodeChangeStub()`：当前只是生成 `generated/<ISSUE>.md`，这是你要替换的地方
+- `runCursorApplyOrStub()`：**可插拔的接入点**
+  - 默认走 stub（保证样板开箱即跑）
+  - 如果配置了 `CURSOR_APPLY_COMMAND`，则调用外部命令完成“云端改代码”
 
 ### 4.2 推荐的 Cursor 云端改代码“契约”
 
@@ -134,6 +136,19 @@ type CursorApplyOutput = {
 
 - Cursor 成功 → `git add/commit`
 - Cursor 失败 → 写审计 + 返回错误（让上游重试）
+
+### 4.3 本样板里如何模拟“Cursor 云端改代码”
+
+你可以先用本仓库自带的 adapter 验证“接入点”：
+
+- 设置环境变量：
+  - `CURSOR_APPLY_COMMAND=node`
+- automation 会执行：
+  - `node tools/cursor-apply.cjs --input-json "<...>"`
+
+`tools/cursor-apply.cjs` 的 stdout 必须是 JSON：
+
+- `{"changedFiles":["..."],"summaryForAudit":"..."}`
 
 ---
 

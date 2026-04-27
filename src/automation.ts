@@ -1,12 +1,22 @@
 import { execFileSync } from "node:child_process";
 import { writeFileSync, mkdirSync, existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import type { AutomationRequest } from "./types";
 
 type ApplyResult = {
   branchName: string;
   commitSha?: string;
   changedFiles: string[];
+};
+
+type CursorApplyInput = {
+  branchName: string;
+  workItem: AutomationRequest["workItem"];
+};
+
+type CursorApplyOutput = {
+  changedFiles: string[];
+  summaryForAudit?: string;
 };
 
 function run(cmd: string, args: string[]) {
@@ -27,6 +37,40 @@ function ensureGitRepo() {
   } catch {
     throw new Error("Not a git repository. Run `git init` first.");
   }
+}
+
+function runCursorApplyOrStub(input: CursorApplyInput): CursorApplyOutput {
+  const cmd = process.env.CURSOR_APPLY_COMMAND?.trim();
+  if (!cmd) {
+    // Default behavior: keep the repo runnable without any external dependency.
+    const changedFiles = applyCodeChangeStub({ workItem: input.workItem, dryRun: true });
+    return { changedFiles, summaryForAudit: "stub: wrote generated/<ISSUE>.md" };
+  }
+
+  // Contract: external command must print a single JSON object to stdout:
+  // { "changedFiles": ["path1", ...], "summaryForAudit": "..." }
+  const toolPath = resolve(process.cwd(), "tools", "cursor-apply.cjs");
+  const payload: CursorApplyInput = input;
+  const payloadJson = JSON.stringify(payload);
+
+  const stdout = execFileSync(cmd, [toolPath, "--input-json", payloadJson], {
+    encoding: "utf8",
+  }).trim();
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    throw new Error(
+      `CURSOR_APPLY_COMMAND output is not JSON. cmd=${cmd} output=${stdout.slice(0, 300)}`
+    );
+  }
+
+  const out = parsed as Partial<CursorApplyOutput>;
+  if (!out.changedFiles || !Array.isArray(out.changedFiles)) {
+    throw new Error("CURSOR_APPLY_COMMAND JSON missing changedFiles: expected string[]");
+  }
+  return { changedFiles: out.changedFiles, summaryForAudit: out.summaryForAudit };
 }
 
 function applyCodeChangeStub(req: AutomationRequest): string[] {
@@ -94,7 +138,7 @@ export function runAutomation(req: AutomationRequest): ApplyResult {
   const branchName = safeBranchName(req.workItem.issueKey);
   ensureOnBranch(branchName);
 
-  const changedFiles = applyCodeChangeStub(req);
+  const { changedFiles } = runCursorApplyOrStub({ branchName, workItem: req.workItem });
 
   if (req.dryRun) {
     const result: ApplyResult = { branchName, changedFiles };
